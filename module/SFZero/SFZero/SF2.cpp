@@ -93,15 +93,15 @@ SF2::Hydra::Hydra()
 
 SF2::Hydra::~Hydra()
 {
-	delete phdrItems;
-	delete pbagItems;
-	delete pmodItems;
-	delete pgenItems;
-	delete instItems;
-	delete ibagItems;
-	delete imodItems;
-	delete igenItems;
-	delete shdrItems;
+	delete[] phdrItems;
+	delete[] pbagItems;
+	delete[] pmodItems;
+	delete[] pgenItems;
+	delete[] instItems;
+	delete[] ibagItems;
+	delete[] imodItems;
+	delete[] igenItems;
+	delete[] shdrItems;
 }
 
 

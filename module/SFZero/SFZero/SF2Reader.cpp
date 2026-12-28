@@ -106,7 +106,7 @@ void SF2Reader::read()
 									if (shdr->endLoop > 0)
 										zoneRegion.loop_end -= 1;
 									if (zoneRegion.pitch_keycenter == -1)
-										zoneRegion.pitch_keycenter = shdr->originalPitch;
+										zoneRegion.pitch_keycenter = shdr->originalPitch <= 127 ? shdr->originalPitch : 60;
 									zoneRegion.tune += shdr->pitchCorrection;
 
 									// Pin initialAttenuation to max +6dB.
