@@ -233,7 +233,8 @@ void SFZReader::read(const char* text, unsigned int length)
 						bool modeIsSupported =
 							value == "no_loop" ||
 							value == "one_shot" ||
-							value == "loop_continuous";
+							value == "loop_continuous" ||
+							value == "loop_sustain";
 						if (modeIsSupported)
 							buildingRegion->loop_mode = (SFZRegion::LoopMode) loopModeValue(value);
 						else {
