@@ -3,26 +3,43 @@
 using namespace SFZero;
 
 
-void RIFFChunk::ReadFrom(juce::InputStream* file)
+bool RIFFChunk::ReadFrom(juce::InputStream* file, int64_t limit)
 {
-	file->read(&id, sizeof(fourcc));
-	size = (dword) file->readInt();
-	start = file->getPosition();
+	uint32_t bytes;
+	if (limit - file->getPosition() < 8 || file->read(id, 4) != 4 || file->read(&bytes, 4) != 4)
+		return false;
 
-	if (FourCCEquals(id, "RIFF")) {
-		type = RIFF;
-		file->read(&id, sizeof(fourcc));
+	size = juce::ByteOrder::swapIfBigEndian(bytes);
+	start = file->getPosition();
+	if (End() > limit)
+		return false;
+
+	type = FourCCEquals(id, "RIFF") ? RIFF : FourCCEquals(id, "LIST") ? LIST : Custom;
+	if (type != Custom) {
+		if (size < sizeof(fourcc) || file->read(id, 4) != 4)
+			return false;
+
 		start += sizeof(fourcc);
 		size -= sizeof(fourcc);
-		}
-	else if (FourCCEquals(id, "LIST")) {
-		type = LIST;
-		file->read(&id, sizeof(fourcc));
-		start += sizeof(fourcc);
-		size -= sizeof(fourcc);
-		}
-	else
-		type = Custom;
+	}
+	return true;
+}
+
+
+bool RIFFChunk::findChild(juce::InputStream* file, const char* name, Type expectedType, RIFFChunk& result) const
+{
+	if (!file->setPosition(start))
+		return false;
+
+	while (file->getPosition() < End()) {
+		if (!result.ReadFrom(file, End()))
+			return false;
+		if (result.type == expectedType && FourCCEquals(result.id, name))
+			return true;
+		if (!result.SeekAfter(file))
+			return false;
+	}
+	return false;
 }
 
 
@@ -32,12 +49,12 @@ void RIFFChunk::Seek(juce::InputStream* file)
 }
 
 
-void RIFFChunk::SeekAfter(juce::InputStream* file)
+bool RIFFChunk::SeekAfter(juce::InputStream* file)
 {
 	int64_t next = start + size;
 	if (next % 2 != 0)
 		next += 1;
-	file->setPosition(next);
+	return file->setPosition(next);
 }
 
 

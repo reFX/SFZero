@@ -2,9 +2,27 @@
 #define SF2Sound_h
 
 #include "SFZSound.h"
+#include <span>
 
 
 namespace SFZero {
+
+/*
+	Read individual ranges of the 16-bit SoundFont sample pool without
+	allocating a buffer for the entire bank.
+*/
+class SF2SampleReader
+{
+public:
+	bool open(std::unique_ptr<juce::InputStream> input);
+	int getNumSamples() const { return numSamples; }
+	bool readSamples(int start, std::span<int16_t> destination);
+
+private:
+	std::unique_ptr<juce::InputStream> stream;
+	int64_t dataStart = 0;
+	int numSamples = 0;
+};
 
 class SF2Sound : public SFZSound
 {

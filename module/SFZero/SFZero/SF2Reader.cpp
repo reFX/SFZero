@@ -28,24 +28,16 @@ void SF2Reader::read()
 		return;
 		}
 
-	// Read the hydra.
 	SF2::Hydra hydra;
-	file->setPosition(0);
-	RIFFChunk riffChunk;
-	riffChunk.ReadFrom(file.get());
-	while (file->getPosition() < riffChunk.End()) {
-		RIFFChunk chunk;
-		chunk.ReadFrom(file.get());
-		if (FourCCEquals(chunk.id, "pdta")) {
-			hydra.ReadFrom(file.get(), chunk.End());
-			break;
-			}
-		chunk.SeekAfter(file.get());
-		}
-	if (!hydra.IsComplete()) {
-		sound->addError("Invalid SF2 file (missing or incomplete hydra).");
+	RIFFChunk bank;
+	RIFFChunk pdta;
+	if (!file->setPosition(0) || !bank.ReadFrom(file.get(), file->getTotalLength())
+			|| bank.type != RIFFChunk::RIFF || !FourCCEquals(bank.id, "sfbk")
+			|| !bank.findChild(file.get(), "pdta", RIFFChunk::LIST, pdta)
+			|| !hydra.ReadFrom(file.get(), pdta.End())) {
+		sound->addError("Invalid SF2 file (missing or incomplete preset data).");
 		return;
-		}
+	}
 
 	// Read each preset.
 	for (int whichPreset = 0; whichPreset < hydra.phdrNumItems - 1; ++whichPreset) {
@@ -125,6 +117,9 @@ void SF2Reader::read()
 				}
 
 				const auto* shdr = &hydra.shdrItems[whichSample];
+				zoneRegion.sf2SampleId = static_cast<unsigned short>(whichSample);
+				zoneRegion.sf2SampleLink = shdr->sampleLink;
+				zoneRegion.sf2Channel = static_cast<SFZRegion::SF2Channel>(shdr->sampleType);
 				zoneRegion.addForSF2(&presetRegion);
 				zoneRegion.sf2ToSFZ();
 				zoneRegion.offset += shdr->start;
@@ -169,84 +164,76 @@ void SF2Reader::applyZoneGenerators(SFZRegion& region, std::span<const Generator
 }
 
 
+bool SF2SampleReader::open(std::unique_ptr<juce::InputStream> input)
+{
+	numSamples = 0;
+	stream = std::move(input);
+
+	RIFFChunk bank;
+	RIFFChunk sdta;
+	RIFFChunk smpl;
+	if (!stream || !stream->setPosition(0) || !bank.ReadFrom(stream.get(), stream->getTotalLength())
+			|| bank.type != RIFFChunk::RIFF || !FourCCEquals(bank.id, "sfbk")
+			|| !bank.findChild(stream.get(), "sdta", RIFFChunk::LIST, sdta)
+			|| !sdta.findChild(stream.get(), "smpl", RIFFChunk::Custom, smpl)
+			|| smpl.size == 0 || smpl.size % sizeof(int16_t) != 0)
+		return false;
+
+	dataStart = smpl.start;
+	numSamples = int(smpl.size / sizeof(int16_t));
+	return true;
+}
+
+
+bool SF2SampleReader::readSamples(int start, std::span<int16_t> destination)
+{
+	if (start < 0 || start >= numSamples || destination.size() > size_t(numSamples - start) || destination.size_bytes() > INT_MAX)
+		return false;
+
+	const auto position = dataStart + int64_t(start) * 2;
+	const int bytes = int(destination.size_bytes());
+	if (!stream->setPosition(position) || stream->read(destination.data(), bytes) != bytes)
+		return false;
+
+	if constexpr (juce::ByteOrder::isBigEndian())
+		for (auto& sample : destination)
+			sample = juce::ByteOrder::swap(sample);
+
+	return true;
+}
+
+
 juce::AudioSampleBuffer* SF2Reader::readSamples (double* progressVar, juce::Thread* thread)
 {
-	static const unsigned long bufferSize = 32768;
+	SF2SampleReader reader;
+	if (!reader.open(std::move(file))) {
+		sound->addError("Could not open SF2 sample data.");
+		return nullptr;
+	}
 
-	if (file == NULL) {
-		sound->addError("Couldn't open file.");
-		return NULL;
-		}
-
-	// Find the "sdta" chunk.
-	file->setPosition(0);
-	RIFFChunk riffChunk;
-	riffChunk.ReadFrom(file.get());
-	bool found = false;
-	RIFFChunk chunk;
-	while (file->getPosition() < riffChunk.End()) {
-		chunk.ReadFrom(file.get());
-		if (FourCCEquals(chunk.id, "sdta")) {
-			found = true;
-			break;
-			}
-		chunk.SeekAfter(file.get());
-		}
-	int64_t sdtaEnd = chunk.End();
-	found = false;
-	while (file->getPosition() < sdtaEnd) {
-		chunk.ReadFrom(file.get());
-		if (FourCCEquals(chunk.id, "smpl")) {
-			found = true;
-			break;
-			}
-		chunk.SeekAfter(file.get());
-		}
-	if (!found) {
-		sound->addError("SF2 is missing its \"smpl\" chunk.");
-		return NULL;
-		}
-
-	// Allocate the AudioSampleBuffer.
-	unsigned long numSamples = chunk.size / sizeof(short);
-	juce::AudioSampleBuffer* sampleBuffer = new juce::AudioSampleBuffer(1, int (numSamples));
-
-	// Read and convert.
-	short* buffer = new short[bufferSize];
-	unsigned long samplesLeft = numSamples;
+	const int length = reader.getNumSamples();
+	auto sampleBuffer = std::make_unique<juce::AudioSampleBuffer>(1, length);
+	std::vector<int16_t> block(32768);
 	float* out = sampleBuffer->getWritePointer(0);
-	while (samplesLeft > 0) {
-		// Read the buffer.
-		unsigned long samplesToRead = bufferSize;
-		if (samplesToRead > samplesLeft)
-			samplesToRead = samplesLeft;
-		file->read(buffer, int (samplesToRead * sizeof(short)));
+	for (int pos = 0; pos < length;) {
+		if (thread && thread->threadShouldExit())
+			return nullptr;
 
-		// Convert from signed 16-bit to float.
-		unsigned long samplesToConvert = samplesToRead;
-		short* in = buffer;
-		for (; samplesToConvert > 0; --samplesToConvert) {
-			// If we ever need to compile for big-endian platforms, we'll need to
-			// byte-swap here.
-			*out++ = *in++ / 32767.0f;
-			}
-
-		samplesLeft -= samplesToRead;
-
-		if (progressVar)
-			*progressVar = (float) (numSamples - samplesLeft) / numSamples;
-		if (thread && thread->threadShouldExit()) {
-			delete[] buffer;
-			delete sampleBuffer;
-			return NULL;
-			}
+		const int count = std::min(int(block.size()), length - pos);
+		if (!reader.readSamples(pos, std::span(block).first(size_t(count)))) {
+			sound->addError("Could not read SF2 sample data.");
+			return nullptr;
 		}
-	delete[] buffer;
 
-	if (progressVar)
-		*progressVar = 1.0;
+		for (int i = 0; i < count; ++i)
+			*out++ = block[size_t(i)] / 32767.0f;
 
-	return sampleBuffer;
+		pos += count;
+		if (progressVar)
+			*progressVar = double(pos) / length;
+	}
+
+	return sampleBuffer.release();
 }
 
 

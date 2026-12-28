@@ -19,10 +19,11 @@ struct RIFFChunk {
 	Type  	type;
 	int64_t	start;
 
-	void	ReadFrom(juce::InputStream* file);
+	bool	ReadFrom(juce::InputStream* file, int64_t limit);
+	bool	findChild(juce::InputStream* file, const char* name, Type expectedType, RIFFChunk& result) const;
 	void	Seek(juce::InputStream* file);
-	void	SeekAfter(juce::InputStream* file);
-	int64_t	End() { return start + size; }
+	bool	SeekAfter(juce::InputStream* file);
+	int64_t	End() const { return start + size; }
 
 	juce::String	ReadString(juce::InputStream* file);
 	};

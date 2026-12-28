@@ -105,23 +105,28 @@ SF2::Hydra::~Hydra()
 }
 
 
-void SF2::Hydra::ReadFrom(juce::InputStream* file, int64_t pdtaChunkEnd)
+bool SF2::Hydra::ReadFrom(juce::InputStream* file, int64_t pdtaChunkEnd)
 {
 	int i, numItems;
 
 	#define HandleChunk(chunkName) 	\
 		if (FourCCEquals(chunk.id, #chunkName)) { 	\
-			numItems = int (chunk.size) / SF2::chunkName::sizeInFile; 	\
+			if (chunkName##Items || chunk.size % SF2::chunkName::sizeInFile != 0) \
+				return false; \
+			numItems = int(chunk.size / SF2::chunkName::sizeInFile); \
 			chunkName##NumItems = numItems; 	\
 			chunkName##Items = new SF2::chunkName[numItems]; 	\
 			for (i = 0; i < numItems; ++i) 	\
 				chunkName##Items[i].ReadFrom(file); 	\
+			if (file->getPosition() != chunk.End()) \
+				return false; \
 			} 	\
 		else
 
 	while (file->getPosition() < pdtaChunkEnd) {
 		RIFFChunk chunk;
-		chunk.ReadFrom(file);
+		if (!chunk.ReadFrom(file, pdtaChunkEnd))
+			return false;
 
 		HandleChunk(phdr)
 		HandleChunk(pbag)
@@ -134,8 +139,10 @@ void SF2::Hydra::ReadFrom(juce::InputStream* file, int64_t pdtaChunkEnd)
 		HandleChunk(shdr)
 		{}
 
-		chunk.SeekAfter(file);
-		}
+		if (!chunk.SeekAfter(file))
+			return false;
+	}
+	return IsComplete();
 }
 
 

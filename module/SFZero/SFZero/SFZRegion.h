@@ -45,6 +45,10 @@ class SFZRegion {
 			}
 
 		SFZSample* sample;
+		enum class SF2Channel : unsigned short { mono = 1, right = 2, left = 4 };
+		SF2Channel sf2Channel;
+		unsigned short sf2SampleId;
+		unsigned short sf2SampleLink;
 		unsigned char lokey, hikey;
 		unsigned char lovel, hivel;
 		Trigger trigger;

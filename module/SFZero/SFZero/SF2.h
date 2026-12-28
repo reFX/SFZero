@@ -98,7 +98,7 @@ namespace SF2 {
 		Hydra();
 		~Hydra();
 
-		void	ReadFrom(juce::InputStream* file, int64_t pdtaChunkEnd);
+		bool	ReadFrom(juce::InputStream* file, int64_t pdtaChunkEnd);
 		bool	IsComplete();
 		};
 
