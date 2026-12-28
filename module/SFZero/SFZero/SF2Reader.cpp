@@ -54,105 +54,118 @@ void SF2Reader::read()
 			new SF2Sound::Preset(phdr->presetName, phdr->bank, phdr->preset);
 		sound->addPreset(preset);
 
-		// Zones.
-		//*** TODO: Handle global zone (modulators only).
-		int zoneEnd = phdr[1].presetBagNdx;
-		for (int whichZone = phdr->presetBagNdx; whichZone < zoneEnd; ++whichZone) {
-			SF2::pbag* pbag = &hydra.pbagItems[whichZone];
+		if (phdr[1].presetBagNdx >= hydra.pbagNumItems) {
+			sound->addError("Preset zone out of range.");
+			continue;
+		}
+
+		std::span<const SF2::pgen> globalPreset;
+		for (int whichZone = phdr->presetBagNdx; whichZone < phdr[1].presetBagNdx; ++whichZone) {
+			const auto* pbag = &hydra.pbagItems[whichZone];
+			if (pbag->modNdx < pbag[1].modNdx)
+				sound->addUnsupportedOpcode("any modulator");
+
+			if (pbag->genNdx >= pbag[1].genNdx || pbag[1].genNdx > hydra.pgenNumItems)
+				continue;
+
+			const std::span<const SF2::pgen> localPreset(hydra.pgenItems + pbag->genNdx, hydra.pgenItems + pbag[1].genNdx);
+			if (localPreset.back().genOper != SF2Generator::instrument) {
+				if (whichZone == phdr->presetBagNdx)
+					globalPreset = localPreset;
+				continue;
+			}
+
+			const int whichInst = localPreset.back().genAmount.wordAmount;
+			if (whichInst >= hydra.instNumItems - 1) {
+				sound->addError("Instrument out of range.");
+				continue;
+			}
+
 			SFZRegion presetRegion;
 			presetRegion.clearForRelativeSF2();
+			applyZoneGenerators(presetRegion, globalPreset, localPreset);
 
-			// Generators.
-			int genEnd = pbag[1].genNdx;
-			for (int whichGen = pbag->genNdx; whichGen < genEnd; ++whichGen) {
-				SF2::pgen* pgen = &hydra.pgenItems[whichGen];
+			const auto* inst = &hydra.instItems[whichInst];
+			if (inst[1].instBagNdx >= hydra.ibagNumItems) {
+				sound->addError("Instrument zone out of range.");
+				continue;
+			}
 
-				// Instrument.
-				if (pgen->genOper == SF2Generator::instrument) {
-					word whichInst = pgen->genAmount.wordAmount;
-					if (whichInst < hydra.instNumItems) {
-						SFZRegion instRegion;
-						instRegion.clearForSF2();
-						// Preset generators are supposed to be "relative" modifications of
-						// the instrument settings, but that makes no sense for ranges.
-						// For those, we'll have the instrument's generator take
-						// precedence, though that may not be correct.
-						instRegion.lokey = presetRegion.lokey;
-						instRegion.hikey = presetRegion.hikey;
-						instRegion.lovel = presetRegion.lovel;
-						instRegion.hivel = presetRegion.hivel;
+			std::span<const SF2::igen> globalInstrument;
+			for (int whichBag = inst->instBagNdx; whichBag < inst[1].instBagNdx; ++whichBag) {
+				const auto* ibag = &hydra.ibagItems[whichBag];
+				if (ibag->instModNdx < ibag[1].instModNdx)
+					sound->addUnsupportedOpcode("any modulator");
 
-						SF2::inst* inst = &hydra.instItems[whichInst];
-						int firstZone = inst->instBagNdx;
-						int zoneEndL = inst[1].instBagNdx;
-						for (int whichZoneL = firstZone; whichZoneL < zoneEndL; ++whichZoneL) {
-							SF2::ibag* ibag = &hydra.ibagItems[whichZoneL];
+				if (ibag->instGenNdx >= ibag[1].instGenNdx || ibag[1].instGenNdx > hydra.igenNumItems)
+					continue;
 
-							// Generators.
-							SFZRegion zoneRegion = instRegion;
-							bool hadSampleID = false;
-							int genEndL = ibag[1].instGenNdx;
-							for (int whichGenL = ibag->instGenNdx; whichGenL < genEndL; ++whichGenL) {
-								SF2::igen* igen = &hydra.igenItems[whichGenL];
-								if (igen->genOper == SF2Generator::sampleID) {
-									int whichSample = igen->genAmount.wordAmount;
-									SF2::shdr* shdr = &hydra.shdrItems[whichSample];
-									zoneRegion.addForSF2(&presetRegion);
-									zoneRegion.sf2ToSFZ();
-									zoneRegion.offset += shdr->start;
-									zoneRegion.end += shdr->end;
-									zoneRegion.loop_start += shdr->startLoop;
-									zoneRegion.loop_end += shdr->endLoop;
-									if (shdr->endLoop > 0)
-										zoneRegion.loop_end -= 1;
-									if (zoneRegion.pitch_keycenter == -1)
-										zoneRegion.pitch_keycenter = shdr->originalPitch <= 127 ? shdr->originalPitch : 60;
-									zoneRegion.tune += shdr->pitchCorrection;
-
-									// Pin initialAttenuation to max +6dB.
-									if (zoneRegion.volume > 6.0) {
-										zoneRegion.volume = 6.0;
-										sound->addUnsupportedOpcode(
-											"extreme gain in initialAttenuation");
-										}
-
-									SFZRegion* newRegion = new SFZRegion();
-									*newRegion = zoneRegion;
-									newRegion->sample = sound->sampleFor(shdr->sampleRate);
-									preset->addRegion(newRegion);
-									hadSampleID = true;
-									}
-								else
-									addGeneratorToRegion(igen->genOper, &igen->genAmount, &zoneRegion);
-								}
-
-							// Handle instrument's global zone.
-							if (whichZoneL == firstZone && !hadSampleID)
-								instRegion = zoneRegion;
-
-							// Modulators.
-							int modEnd = ibag[1].instModNdx;
-							int whichMod = ibag->instModNdx;
-							if (whichMod < modEnd)
-								sound->addUnsupportedOpcode("any modulator");
-							}
-						}
-					else
-						sound->addError("Instrument out of range.");
-					}
-
-				// Other generators.
-				else
-					addGeneratorToRegion(pgen->genOper, &pgen->genAmount, &presetRegion);
+				const std::span<const SF2::igen> localInstrument(hydra.igenItems + ibag->instGenNdx, hydra.igenItems + ibag[1].instGenNdx);
+				if (localInstrument.back().genOper != SF2Generator::sampleID) {
+					if (whichBag == inst->instBagNdx)
+						globalInstrument = localInstrument;
+					continue;
 				}
 
-			// Modulators.
-			int modEnd = pbag[1].modNdx;
-			int whichMod = pbag->modNdx;
-			if (whichMod < modEnd)
-				sound->addUnsupportedOpcode("any modulator");
+				SFZRegion zoneRegion;
+				zoneRegion.clearForSF2();
+				applyZoneGenerators(zoneRegion, globalInstrument, localInstrument);
+
+				zoneRegion.lokey = std::max(zoneRegion.lokey, presetRegion.lokey);
+				zoneRegion.hikey = std::min(zoneRegion.hikey, presetRegion.hikey);
+				zoneRegion.lovel = std::max(zoneRegion.lovel, presetRegion.lovel);
+				zoneRegion.hivel = std::min(zoneRegion.hivel, presetRegion.hivel);
+				if (zoneRegion.lokey > zoneRegion.hikey || zoneRegion.lovel > zoneRegion.hivel)
+					continue;
+
+				const int whichSample = localInstrument.back().genAmount.wordAmount;
+				if (whichSample >= hydra.shdrNumItems - 1) {
+					sound->addError("Sample out of range.");
+					continue;
+				}
+
+				const auto* shdr = &hydra.shdrItems[whichSample];
+				zoneRegion.addForSF2(&presetRegion);
+				zoneRegion.sf2ToSFZ();
+				zoneRegion.offset += shdr->start;
+				zoneRegion.end += shdr->end;
+				zoneRegion.loop_start += shdr->startLoop;
+				zoneRegion.loop_end += shdr->endLoop;
+				if (shdr->endLoop > 0)
+					zoneRegion.loop_end -= 1;
+				if (zoneRegion.pitch_keycenter == -1)
+					zoneRegion.pitch_keycenter = shdr->originalPitch <= 127 ? shdr->originalPitch : 60;
+				zoneRegion.tune += shdr->pitchCorrection;
+
+				// Pin initialAttenuation to max +6dB.
+				if (zoneRegion.volume > 6.0) {
+					zoneRegion.volume = 6.0;
+					sound->addUnsupportedOpcode("extreme gain in initialAttenuation");
+				}
+
+				auto* newRegion = new SFZRegion(zoneRegion);
+				newRegion->sample = sound->sampleFor(shdr->sampleRate);
+				preset->addRegion(newRegion);
 			}
 		}
+	}
+}
+
+
+template <typename Generator>
+void SF2Reader::applyZoneGenerators(SFZRegion& region, std::span<const Generator> global, std::span<const Generator> local)
+{
+	// The final local generator links the instrument or sample.
+	local = local.first(local.size() - 1);
+
+	// A local generator replaces the same global operator, even for additive offsets.
+	for (const auto& inherited : global) {
+		if (std::none_of(local.begin(), local.end(), [&] (const auto& gen) { return gen.genOper == inherited.genOper; }))
+			addGeneratorToRegion(inherited.genOper, &inherited.genAmount, &region);
+	}
+
+	for (const auto& gen : local)
+		addGeneratorToRegion(gen.genOper, &gen.genAmount, &region);
 }
 
 
@@ -238,7 +251,7 @@ juce::AudioSampleBuffer* SF2Reader::readSamples (double* progressVar, juce::Thre
 
 
 void SF2Reader::addGeneratorToRegion(
-	word genOper, SF2::genAmountType* amount, SFZRegion* region)
+	word genOper, const SF2::genAmountType* amount, SFZRegion* region)
 {
 	switch (genOper) {
 		case SF2Generator::startAddrsOffset:

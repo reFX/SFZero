@@ -13,7 +13,7 @@
               includeBinaryInAppConfig="1" pluginFormats="buildAU,buildStandalone,buildVST3"
               pluginCharacteristicsValue="pluginIsSynth,pluginWantsMidiIn"
               jucerFormatVersion="1" addUsingNamespaceToJuceHeader="0" buildStandalone="1"
-              enableIAA="0">
+              enableIAA="0" cppLanguageStandard="20">
   <EXPORTFORMATS>
     <XCODE_MAC targetFolder="Builds/MacOSX" objCExtraSuffix="yKK8uA" vstFolder="~/SDKs/vstsdk2.4"
                postbuildCommand="">
