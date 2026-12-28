@@ -28,6 +28,7 @@ namespace SF2 {
 	struct phdr {
 		#include "sf2-chunks/phdr.h"
 		void	ReadFrom(juce::InputStream* file);
+		juce::String getName() const;
 		static const int sizeInFile = 38;
 		};
 

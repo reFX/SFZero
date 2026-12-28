@@ -47,6 +47,7 @@ public:
 		void addRegion(SFZRegion* region) { regions.add(region); }
 		};
 	void	addPreset(Preset* preset);
+	const Preset* getPreset(int index) const { return presets[index]; }
 
 	int	numSubsounds() override;
 	juce::String	subsoundName(int whichSubsound) override;

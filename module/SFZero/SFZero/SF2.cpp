@@ -35,6 +35,14 @@ void SF2::phdr::ReadFrom(juce::InputStream* file)
 }
 
 
+juce::String SF2::phdr::getName() const
+{
+	// A full 20-byte name has no terminator before the program number.
+	const auto* end = std::find(std::begin(presetName), std::end(presetName), '\0');
+	return juce::String::createStringFromData(presetName, int(end - presetName)).trim();
+}
+
+
 void SF2::pbag::ReadFrom(juce::InputStream* file)
 {
 	#include "sf2-chunks/pbag.h"
