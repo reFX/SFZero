@@ -305,9 +305,8 @@ void SF2Reader::addGeneratorToRegion(
 			region->loop_start += amount->shortAmount * 32768;
 			break;
 		case SF2Generator::initialAttenuation:
-			// The spec says "initialAttenuation" is in centibels.  But everyone
-			// seems to treat it as millibels.
-			region->volume += -amount->shortAmount / 100.0f;
+			// SoundFont attenuation is in centibels, SFZ volume is in dB.
+			region->volume += -amount->shortAmount / 10.0f;
 			break;
 		case SF2Generator::endloopAddrsCoarseOffset:
 			region->loop_end += amount->shortAmount * 32768;
