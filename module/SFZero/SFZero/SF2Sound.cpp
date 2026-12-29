@@ -18,10 +18,16 @@ SF2Sound::~SF2Sound()
 	// doesn't try to delete them.
 	regions.clear();
 
-	// The samples all share a single buffer, so make sure they don't all delete it.
-	juce::AudioSampleBuffer* buffer = NULL;
-	for (juce::HashMap<int64_t, SFZSample*>::Iterator i(samplesByRate); i.next();)
-		buffer = i.getValue()->detachBuffer();
+	// Each rate owns a sample, but all samples share the same audio buffer.
+	juce::AudioSampleBuffer* buffer = nullptr;
+	for (juce::HashMap<int64_t, SFZSample*>::Iterator i(samplesByRate); i.next();) {
+		auto* sample = i.getValue();
+		if (auto* shared = sample->detachBuffer()) {
+			jassert(buffer == nullptr || buffer == shared);
+			buffer = shared;
+		}
+		delete sample;
+	}
 	delete buffer;
 }
 
